@@ -2,7 +2,12 @@ const m=L.map('map',{crs:L.CRS.EPSG4326,zoomControl:false,zoomSnap:0,maxZoom:13,
 m.attributionControl.setPrefix('Leaflet · Natural Earth · <a href="https://github.com/dr5hn/countries-states-cities-database">CSC (ODbL)</a>')
 const base=()=>Math.log2(Math.min(innerWidth/486,(innerHeight-70)/216))
 function home(){m.setMinZoom(base()-.35);m.setView([15,4],base(),{animate:false})}
-home();window.onresize=home
+home()
+if(innerWidth<650&&innerHeight>innerWidth)m.setView([9,-60],Math.min(1.35,Math.log2(innerWidth/160),Math.log2((innerHeight-155)/205)),{animate:false})
+window.addEventListener('resize',()=>{
+ m.invalidateSize({animate:false})
+ m.setMinZoom(Math.min(base()-.35,m.getZoom()))
+})
 let saved=[],db=[],regions=[],marks=L.layerGroup().addTo(m),labels=L.layerGroup().addTo(m),ready=false
 const colors=['#009988','#3984ee','#8656d8','#ed5391','#f76c39','#ecb224'],names=new Intl.DisplayNames('pt',{type:'region'}),country=c=>/^[A-Z]{2}$/.test(c)?names.of(c):c
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
@@ -10,7 +15,11 @@ function label(y,x,n,cl=''){L.marker([y,x],{interactive:false,keyboard:false,ico
 function drawLabels(){
 labels.clearLayers()
 if(m.getZoom()<3.1){
-for(let a of [[49,-106,'AMÉRICA DO NORTE'],[-14,-60,'AMÉRICA DO SUL'],[52,18,'EUROPA'],[8,19,'ÁFRICA'],[49,91,'ÁSIA'],[-25,136,'OCEANIA'],[2,-129,'Oceano Pacífico','sea'],[23,-38,'Oceano Atlântico','sea'],[-23,77,'Oceano Índico','sea']])label(...a)
+for(let a of [[49,-106,'AMÉRICA DO NORTE'],[-14,-60,'AMÉRICA DO SUL'],[52,18,'EUROPA'],[8,19,'ÁFRICA'],[49,91,'ÁSIA'],[-25,136,'OCEANIA'],[2,-129,'Oceano Pacífico','sea'],[23,-38,'Oceano Atlântico','sea'],[-23,77,'Oceano Índico','sea']]){
+ if(m.getZoom()<1.5&&a[3]==='sea')continue
+ if(m.getZoom()<1.5)a[2]=a[2].replace('AMÉRICA ','AMÉRICA\n')
+ label(...a)
+}
 }else{
 let used=[]
 function place(y,x,n){if(!m.getBounds().contains([y,x]))return;let p=m.latLngToContainerPoint([y,x]);if(used.some(t=>Math.abs(p.x-t.x)<105&&Math.abs(p.y-t.y)<29))return;used.push(p);label(y,x,n,'country')}
@@ -50,7 +59,7 @@ input.oninput=()=>{let k=norm(input.value.trim());out.replaceChildren();if(!k)re
 if(!ready){out.textContent='Carregando…';return}
 let matches=db.filter(r=>r.key.startsWith(k)||(r.alt&&norm(r.alt).startsWith(k))).sort((a,b)=>(b.key===k)-(a.key===k)||a.key.length-b.key.length)
 if(!matches.length)matches=db.filter(r=>r.key.includes(k))
-for(let r of matches.slice(0,40))row(r,()=>{input.value='';out.replaceChildren();edit(r)},out)
+for(let r of matches.slice(0,40))row(r,()=>{input.blur();input.value='';out.replaceChildren();edit(r)},out)
 if(!matches.length)out.innerHTML='<button onclick="box.close();q.value=\'\';hits.replaceChildren()">Clique no ponto desejado no mapa para cadastrar manualmente.</button>'
 }}
 search(q,hits)
@@ -59,7 +68,7 @@ q.onfocus=()=>q.oninput()
 function add(){dialog('Adicionar lugar','<input type=search id=query placeholder="Buscar cidade ou estado..."><div class=results id=options></div><p>Você também pode clicar diretamente no mapa para marcar uma cidade.</p>');search(query,options);query.focus()}
 function list(){dialog('Meus lugares','<div class=results id=places></div><small>'+(user&&!localOnly?'Salvos na sua conta.':'Salvos neste navegador.')+'</small>');if(!saved.length)places.innerHTML='<p>Você ainda não marcou nenhum lugar.</p><button class=primary onclick="add()">Adicionar lugar</button>'
 for(let r of saved)row(r,()=>{box.close();focusPlace(r);edit(r)},places)}
-function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBounds(),{padding:[90,100],maxZoom:8});else m.setView([r.y,r.x],7)}
+function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBounds(),{padding:[Math.min(90,innerWidth*.12),Math.min(100,innerHeight*.18)],maxZoom:8});else m.setView([r.y,r.x],7)}
 function edit(r,manual=false){
 let idx=saved.findIndex(v=>r.i!=null?v.i===r.i:v.i==null&&v.y===r.y&&v.x===r.x&&v.n===r.n)
 let color=saved[idx]?.color||colors[0]
