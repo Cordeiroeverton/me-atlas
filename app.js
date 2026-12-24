@@ -69,15 +69,47 @@ function add(){dialog('Adicionar lugar','<input type=search id=query placeholder
 function list(){dialog('Meus lugares','<div class=results id=places></div><small>'+(user&&!localOnly?'Salvos na sua conta.':'Salvos neste navegador.')+'</small>');if(!saved.length)places.innerHTML='<p>Você ainda não marcou nenhum lugar.</p><button class=primary onclick="add()">Adicionar lugar</button>'
 for(let r of saved)row(r,()=>{box.close();focusPlace(r);edit(r)},places)}
 function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBounds(),{padding:[Math.min(90,innerWidth*.12),Math.min(100,innerHeight*.18)],maxZoom:8});else m.setView([r.y,r.x],7)}
-function edit(r,manual=false){
+function edit(r,manual=false,nearby=null){
 let idx=saved.findIndex(v=>r.i!=null?v.i===r.i:v.i==null&&v.y===r.y&&v.x===r.x&&v.n===r.n)
 let color=saved[idx]?.color||colors[0]
-dialog(manual?'Marcar cidade':escTitle(r), (manual?'<input id=city placeholder="Nome da cidade" maxlength=80><select id=nation>'+[...new Set(db.map(v=>v.c))].sort((a,b)=>country(a).localeCompare(country(b),'pt')).map(c=>'<option value="'+esc(c)+'" '+(c===r.c?'selected':'')+'>'+esc(country(c))+'</option>').join('')+'</select>':'<small>'+esc(info(r))+'</small>')+'<p>Cor no mapa</p><div class=row id=palette></div><button class=primary id=save>'+(idx<0?'Marcar como visitado':'Salvar cor')+'</button>'+(idx<0?'':'<div class=row><button id=show>Ver no mapa</button><button id=del style="color:#b33">Remover</button></div>'))
+dialog(manual?'Marcar cidade':nearby?'Confirmar cidade':escTitle(r), (manual?'<input id=city placeholder="Nome da cidade" maxlength=80><select id=nation>'+[...new Set(db.map(v=>v.c))].sort((a,b)=>country(a).localeCompare(country(b),'pt')).map(c=>'<option value="'+esc(c)+'" '+(c===r.c?'selected':'')+'>'+esc(country(c))+'</option>').join('')+'</select>':'<small>'+esc(info(r))+'</small>')+'<p>Cor no mapa</p><div class=row id=palette></div><button class=primary id=save>'+(idx<0?'Marcar como visitado':'Salvar cor')+'</button>'+(idx<0?'':'<div class=row><button id=show>Ver no mapa</button><button id=del style="color:#b33">Remover</button></div>'))
+if(nearby){
+ const choice=document.createElement('select')
+ choice.setAttribute('aria-label','Cidade próxima')
+ for(const {place,km} of nearby){
+  const distance=km<1?'< 1':Math.round(km)
+  choice.add(new Option(place.n+' · '+distance+' km',choice.length))
+ }
+ choice.add(new Option('Digitar outro nome…','manual'))
+ choice.value=String(nearby.findIndex(item=>item.place===r))
+ choice.onchange=()=>choice.value==='manual'?edit({x:nearby.x,y:nearby.y,c:r.c},true):edit(nearby[choice.selectedIndex].place,false,nearby)
+ const help=document.createElement('small')
+ help.textContent='Sugestão por proximidade. Confira a cidade antes de salvar.'
+ panel.prepend(help,choice)
+}
 function paint(){palette.replaceChildren();colors.forEach((c,i)=>{let b=document.createElement('button');b.className='sw '+(color===c?'chosen':'');b.title=['Verde','Azul','Roxo','Rosa','Laranja','Amarelo'][i];b.style.background=c;b.onclick=()=>{color=c;paint()};palette.append(b)})}paint()
 save.onclick=()=>{if(manual){if(!city.value.trim())return city.focus();r.n=city.value.trim();r.c=nation.value}persist({...r,color})}
 if(idx>=0){del.onclick=()=>persist(r,true);show.onclick=()=>{box.close();focusPlace(r)}}
 }
 function escTitle(r){return r.n}
 m.on('click',e=>{if(!ready||hits.children.length)return;let {lat:y,lng:x}=e.latlng;if(Math.abs(y)>90||Math.abs(x)>180)return
-let near=db.reduce((a,b)=>(b.y-y)**2+(b.x-x)**2<(a.y-y)**2+(a.x-x)**2?b:a)
-edit({x,y,c:near.c},true)})
+const nearby=nearestCities(y,x)
+if(!nearby.length){edit({x,y,c:'BR'},true);return}
+nearby.x=x
+nearby.y=y
+edit(nearby[0].place,false,nearby)
+})
+
+// Distância sobre a esfera, inclusive ao atravessar o meridiano de 180°.
+function nearestCities(y,x){
+ const rad=Math.PI/180, cosLat=Math.cos(y*rad)
+ const candidates=[]
+ for(const place of db){
+  if(place.i!=null||Math.abs(place.y-y)>0.91)continue
+  const a=Math.sin((place.y-y)*rad/2)**2+
+   cosLat*Math.cos(place.y*rad)*Math.sin((place.x-x)*rad/2)**2
+  const km=12742*Math.asin(Math.sqrt(Math.min(1,a)))
+  if(km<=100)candidates.push({place,km})
+ }
+ return candidates.sort((a,b)=>a.km-b.km).slice(0,6)
+}
