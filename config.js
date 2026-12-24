@@ -1,0 +1,1 @@
+const atlasConfig = {url:'', key:''}

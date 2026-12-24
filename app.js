@@ -1,0 +1,74 @@
+const m=L.map('map',{crs:L.CRS.EPSG4326,zoomControl:false,zoomSnap:0,maxZoom:13,preferCanvas:true,maxBounds:[[-110,-220],[110,220]]})
+m.attributionControl.setPrefix('Leaflet · Natural Earth · <a href="https://github.com/dr5hn/countries-states-cities-database">CSC (ODbL)</a>')
+const base=()=>Math.log2(Math.min(innerWidth/486,(innerHeight-70)/216))
+function home(){m.setMinZoom(base()-.35);m.setView([15,4],base(),{animate:false})}
+home();window.onresize=home
+let saved=[],db=[],regions=[],marks=L.layerGroup().addTo(m),labels=L.layerGroup().addTo(m),ready=false
+const colors=['#009988','#3984ee','#8656d8','#ed5391','#f76c39','#ecb224'],names=new Intl.DisplayNames('pt',{type:'region'}),country=c=>/^[A-Z]{2}$/.test(c)?names.of(c):c
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+function label(y,x,n,cl=''){L.marker([y,x],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[0,0],html:'<div class="label '+cl+'">'+esc(n)+'</div>'})}).addTo(labels)}
+function drawLabels(){
+labels.clearLayers()
+if(m.getZoom()<3.1){
+for(let a of [[49,-106,'AMÉRICA DO NORTE'],[-14,-60,'AMÉRICA DO SUL'],[52,18,'EUROPA'],[8,19,'ÁFRICA'],[49,91,'ÁSIA'],[-25,136,'OCEANIA'],[2,-129,'Oceano Pacífico','sea'],[23,-38,'Oceano Atlântico','sea'],[-23,77,'Oceano Índico','sea']])label(...a)
+}else{
+let used=[]
+function place(y,x,n){if(!m.getBounds().contains([y,x]))return;let p=m.latLngToContainerPoint([y,x]);if(used.some(t=>Math.abs(p.x-t.x)<105&&Math.abs(p.y-t.y)<29))return;used.push(p);label(y,x,n,'country')}
+if(m.getZoom()>=5)for(let r of db)if(r.i!=null||m.getZoom()>7)place(r.y,r.x,r.n)
+for(let [y,x,c] of centers)place(y,x,country(c))
+}}
+let centers=[]
+m.on('zoomend moveend',drawLabels);drawLabels()
+function render(){
+marks.clearLayers()
+for(let r of saved){
+let layer=r.i!=null?L.geoJSON(regions[r.i],{style:{color:r.color,weight:1.5,fillOpacity:.64}}):L.circleMarker([r.y,r.x],{color:'white',weight:2.5,radius:8,fillColor:r.color,fillOpacity:1})
+layer.addTo(m).bindTooltip(esc(r.n)).on('click',e=>{L.DomEvent.stopPropagation(e);edit(r)})
+}
+stats.innerHTML=['Países','Estados','Cidades'].map((t,i)=>'<div class=stat><i><img src="'+['earth','layers','map-pin'][i]+'.svg"></i><div><b>'+[new Set(saved.map(r=>r.c)).size,saved.filter(r=>r.i!=null).length,saved.filter(r=>r.i==null).length][i]+'</b>'+t+'</div></div>').join('')
+}
+const get=f=>fetch(f+'.json').then(r=>r.json())
+get('world2').then(data=>{
+L.geoJSON(data,{interactive:false,style:{color:'#adbfc2',weight:.85,fillColor:'#faf9f2',fillOpacity:1}}).addTo(m).bringToBack()
+for(let f of data.features){if(!f.geometry)continue;let p=L.geoJSON(f).getBounds().getCenter();centers.push([p.lat,p.lng,f.properties.iso_a2])}
+drawLabels()
+})
+renderStats()
+function renderStats(){if(!saved.length)render()}
+Promise.all([get('regions2'),get('cities')]).then(([a,b])=>{
+regions=a.features
+regions.forEach((f,i)=>{if(!f.geometry)return;let p=f.properties,v=L.geoJSON(f).getBounds().getCenter();db.push({i,n:p.name_pt||p.name||p.admin,c:p.iso_a2==='-1'?p.admin:p.iso_a2,y:v.lat,x:v.lng,alt:p.name})})
+for(let [n,c,s,y,x] of b)db.push({n,c,s,y,x})
+for(let r of db)r.key=norm(r.n)
+ready=true;render();drawLabels();if(q.value)q.oninput();if(document.getElementById('query'))query.oninput()
+})
+function dialog(t,html){title.textContent=t;panel.innerHTML=html;box.showModal()}
+function info(r){return (r.i!=null?'Estado / região':'Cidade')+' · '+[r.s,country(r.c)].filter(Boolean).join(', ')}
+function row(r,fn,el){let b=document.createElement('button');b.innerHTML='<img src="'+(r.i!=null?'layers':'map-pin')+'.svg"><div>'+esc(r.n)+'<small>'+esc(info(r))+'</small></div>';b.onclick=fn;el.append(b)}
+function search(input,out){
+input.oninput=()=>{let k=norm(input.value.trim());out.replaceChildren();if(!k)return
+if(!ready){out.textContent='Carregando…';return}
+let matches=db.filter(r=>r.key.startsWith(k)||(r.alt&&norm(r.alt).startsWith(k))).sort((a,b)=>(b.key===k)-(a.key===k)||a.key.length-b.key.length)
+if(!matches.length)matches=db.filter(r=>r.key.includes(k))
+for(let r of matches.slice(0,40))row(r,()=>{input.value='';out.replaceChildren();edit(r)},out)
+if(!matches.length)out.innerHTML='<button onclick="box.close();q.value=\'\';hits.replaceChildren()">Clique no ponto desejado no mapa para cadastrar manualmente.</button>'
+}}
+search(q,hits)
+document.addEventListener('click',e=>{if(!document.getElementById('find').contains(e.target))hits.replaceChildren()})
+q.onfocus=()=>q.oninput()
+function add(){dialog('Adicionar lugar','<input type=search id=query placeholder="Buscar cidade ou estado..."><div class=results id=options></div><p>Você também pode clicar diretamente no mapa para marcar uma cidade.</p>');search(query,options);query.focus()}
+function list(){dialog('Meus lugares','<div class=results id=places></div><small>'+(user?'Salvos na sua conta.':'Salvos neste navegador.')+'</small>');if(!saved.length)places.innerHTML='<p>Você ainda não marcou nenhum lugar.</p><button class=primary onclick="add()">Adicionar lugar</button>'
+for(let r of saved)row(r,()=>{box.close();focusPlace(r);edit(r)},places)}
+function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBounds(),{padding:[90,100],maxZoom:8});else m.setView([r.y,r.x],7)}
+function edit(r,manual=false){
+let idx=saved.findIndex(v=>r.i!=null?v.i===r.i:v.i==null&&v.y===r.y&&v.x===r.x&&v.n===r.n)
+let color=saved[idx]?.color||colors[0]
+dialog(manual?'Marcar cidade':escTitle(r), (manual?'<input id=city placeholder="Nome da cidade" maxlength=80><select id=nation>'+[...new Set(db.map(v=>v.c))].sort((a,b)=>country(a).localeCompare(country(b),'pt')).map(c=>'<option value="'+esc(c)+'" '+(c===r.c?'selected':'')+'>'+esc(country(c))+'</option>').join('')+'</select>':'<small>'+esc(info(r))+'</small>')+'<p>Cor no mapa</p><div class=row id=palette></div><button class=primary id=save>'+(idx<0?'Marcar como visitado':'Salvar cor')+'</button>'+(idx<0?'':'<div class=row><button id=show>Ver no mapa</button><button id=del style="color:#b33">Remover</button></div>'))
+function paint(){palette.replaceChildren();colors.forEach((c,i)=>{let b=document.createElement('button');b.className='sw '+(color===c?'chosen':'');b.title=['Verde','Azul','Roxo','Rosa','Laranja','Amarelo'][i];b.style.background=c;b.onclick=()=>{color=c;paint()};palette.append(b)})}paint()
+save.onclick=()=>{if(manual){if(!city.value.trim())return city.focus();r.n=city.value.trim();r.c=nation.value}persist({...r,color})}
+if(idx>=0){del.onclick=()=>persist(r,true);show.onclick=()=>{box.close();focusPlace(r)}}
+}
+function escTitle(r){return r.n}
+m.on('click',e=>{if(!ready||hits.children.length)return;let {lat:y,lng:x}=e.latlng;if(Math.abs(y)>90||Math.abs(x)>180)return
+let near=db.reduce((a,b)=>(b.y-y)**2+(b.x-x)**2<(a.y-y)**2+(a.x-x)**2?b:a)
+edit({x,y,c:near.c},true)})
