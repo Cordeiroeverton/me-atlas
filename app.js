@@ -54,12 +54,13 @@ ready=true;render();drawLabels();if(q.value)q.oninput();if(document.getElementBy
 function dialog(t,html){title.textContent=t;panel.innerHTML=html;box.showModal()}
 function info(r){return (r.i!=null?'Estado / região':'Cidade')+' · '+[r.s,country(r.c)].filter(Boolean).join(', ')}
 function row(r,fn,el){let b=document.createElement('button');b.innerHTML='<img src="'+(r.i!=null?'layers':'map-pin')+'.svg"><div>'+esc(r.n)+'<small>'+esc(info(r))+'</small></div>';b.onclick=fn;el.append(b)}
-function search(input,out){
+function search(input,out,choose=edit){
 input.oninput=()=>{let k=norm(input.value.trim());out.replaceChildren();if(!k)return
 if(!ready){out.textContent='Carregando…';return}
 let matches=db.filter(r=>r.key.startsWith(k)||(r.alt&&norm(r.alt).startsWith(k))).sort((a,b)=>(b.key===k)-(a.key===k)||a.key.length-b.key.length)
 if(!matches.length)matches=db.filter(r=>r.key.includes(k))
-for(let r of matches.slice(0,40))row(r,()=>{input.blur();input.value='';out.replaceChildren();edit(r)},out)
+for(let r of matches.slice(0,40))row(r,()=>{input.blur();input.value='';out.replaceChildren();choose(r)},out)
+if(!matches.length&&choose!==edit){out.textContent='Nenhum resultado. Tente outro nome.';return}
 if(!matches.length)out.innerHTML='<button onclick="box.close();q.value=\'\';hits.replaceChildren()">Clique no ponto desejado no mapa para cadastrar manualmente.</button>'
 }}
 search(q,hits)
@@ -72,7 +73,7 @@ function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBound
 function edit(r,manual=false,nearby=null){
 let idx=saved.findIndex(v=>r.i!=null?v.i===r.i:v.i==null&&v.y===r.y&&v.x===r.x&&v.n===r.n)
 let color=saved[idx]?.color||colors[0]
-dialog(manual?'Marcar cidade':nearby?'Confirmar cidade':escTitle(r), (manual?'<input id=city placeholder="Nome da cidade" maxlength=80><select id=nation>'+[...new Set(db.map(v=>v.c))].sort((a,b)=>country(a).localeCompare(country(b),'pt')).map(c=>'<option value="'+esc(c)+'" '+(c===r.c?'selected':'')+'>'+esc(country(c))+'</option>').join('')+'</select>':'<small>'+esc(info(r))+'</small>')+'<p>Cor no mapa</p><div class=row id=palette></div><button class=primary id=save>'+(idx<0?'Marcar como visitado':'Salvar cor')+'</button>'+(idx<0?'':'<div class=row><button id=show>Ver no mapa</button><button id=del style="color:#b33">Remover</button></div>'))
+dialog(manual?'Marcar cidade':nearby?'Confirmar cidade':escTitle(r), (manual?'<input id=city placeholder="Nome da cidade" maxlength=80><select id=nation>'+[...new Set(db.map(v=>v.c))].sort((a,b)=>country(a).localeCompare(country(b),'pt')).map(c=>'<option value="'+esc(c)+'" '+(c===r.c?'selected':'')+'>'+esc(country(c))+'</option>').join('')+'</select>':'<small>'+esc(info(r))+'</small>')+'<p>Cor no mapa</p><div class=row id=palette></div><button class=primary id=save>'+(idx<0?'Marcar como visitado':'Salvar cor')+'</button>'+(idx<0?'':'<button id=correct style="width:100%;background:#e3f6f3;color:#00675d;margin-top:10px">Corrigir lugar</button><div class=row><button id=show>Ver no mapa</button><button id=del style="color:#b33">Remover</button></div>'))
 if(nearby){
  const choice=document.createElement('select')
  choice.setAttribute('aria-label','Cidade próxima')
@@ -89,7 +90,9 @@ if(nearby){
 }
 function paint(){palette.replaceChildren();colors.forEach((c,i)=>{let b=document.createElement('button');b.className='sw '+(color===c?'chosen':'');b.title=['Verde','Azul','Roxo','Rosa','Laranja','Amarelo'][i];b.style.background=c;b.onclick=()=>{color=c;paint()};palette.append(b)})}paint()
 save.onclick=()=>{if(manual){if(!city.value.trim())return city.focus();r.n=city.value.trim();r.c=nation.value}persist({...r,color})}
-if(idx>=0){del.onclick=()=>persist(r,true);show.onclick=()=>{box.close();focusPlace(r)}}
+if(idx>=0){const original=saved[idx]
+document.querySelector('#correct').onclick=()=>correctPlace(original)
+del.onclick=()=>persist(original,true);show.onclick=()=>{box.close();focusPlace(r)}}
 }
 function escTitle(r){return r.n}
 m.on('click',e=>{if(!ready||hits.children.length)return;let {lat:y,lng:x}=e.latlng;if(Math.abs(y)>90||Math.abs(x)>180)return
@@ -112,4 +115,19 @@ function nearestCities(y,x){
   if(km<=100)candidates.push({place,km})
  }
  return candidates.sort((a,b)=>a.km-b.km).slice(0,6)
+}
+
+function correctPlace(original){
+ dialog('Corrigir lugar','<p>Substituir <b>'+esc(original.n)+'</b> por qual lugar?</p><input id="replacement" type="search" placeholder="Buscar cidade ou estado" autocomplete="off"><div class="results" id="choices"></div><small role="status" id="feedback"></small>')
+ const input=document.querySelector('#replacement'),out=document.querySelector('#choices')
+ search(input,out,next=>{
+  if(saved.some(p=>placeKey(p)===placeKey(next))){
+   document.querySelector('#feedback').textContent='Esse lugar já está marcado. Escolha outro ou remova a marcação incorreta.'
+   return
+  }
+  dialog('Confirmar correção','<p>De <b>'+esc(original.n)+'</b><small>'+esc(info(original))+'</small></p><p>Para <b>'+esc(next.n)+'</b><small>'+esc(info(next))+'</small></p><button class="primary" id="applyCorrection">Confirmar troca</button><button id="backToSearch">Escolher outro lugar</button>')
+  document.querySelector('#applyCorrection').onclick=()=>persist({...next,color:original.color},false,original)
+  document.querySelector('#backToSearch').onclick=()=>correctPlace(original)
+ })
+ input.focus()
 }

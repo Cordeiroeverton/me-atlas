@@ -79,7 +79,24 @@ function authScreen(signup,email=''){
  form.onsubmit=e=>{e.preventDefault();return submit(false)}
 }
 accountButton.onclick=account
+const notice=document.querySelector('#notice')
+let undoTimer
+function clearNotice(){
+ clearTimeout(undoTimer)
+ notice.hidden=true
+ notice.replaceChildren()
+}
+function offerUndo(before,after){
+ clearNotice()
+ const action=document.createElement('button')
+ action.textContent='Desfazer'
+ action.onclick=()=>persist(before||after,!before,after,false)
+ notice.append(!before?'Lugar marcado':!after?'Marcação removida':placeKey(before)===placeKey(after)?'Cor atualizada':'Lugar corrigido',action)
+ notice.hidden=false
+ undoTimer=setTimeout(clearNotice,12000)
+}
 async function loadPlaces(next){
+ clearNotice()
  const request=++version
  loading=!!next;localOnly=true;box.close();user=next;saved=[];render()
  accountButton.textContent=next?'Conta':client?'Entrar':'Local'
@@ -117,21 +134,30 @@ async function loadPlaces(next){
  if(request===version)loadPlaces(next)
  }
 }
-async function persist(place,remove=false){
+async function persist(place,remove=false,original=null,undoable=true){
  if(loading)return alert('Aguarde o carregamento da conta.')
  if(writing)return
  writing=true
  const current=version,key=placeKey(place)
  try{
- const list=saved.filter(p=>placeKey(p)!==key)
+ const oldKey=original?placeKey(original):key
+ const before=saved.find(p=>placeKey(p)===oldKey)
+ if(oldKey!==key&&saved.some(p=>placeKey(p)===key))return alert('O destino já está marcado.')
+ const list=saved.filter(p=>placeKey(p)!==oldKey)
  if(!remove)list.push(place)
  if(user&&!localOnly){
  const table=client.from('atlas_places')
- const {error}=await (remove?table.delete().eq('owner_id',user.id).eq('place_id',key):table.upsert({owner_id:user.id,place_id:key,place}))
+ const {error}=await (oldKey!==key?
+ table.update({place_id:key,place}).eq('owner_id',user.id).eq('place_id',oldKey).select('place_id').single():
+ remove?table.delete().eq('owner_id',user.id).eq('place_id',key):table.upsert({owner_id:user.id,place_id:key,place}))
+ if(error?.code==='23505')return alert('O destino já existe na conta. Atualize o mapa.')
  if(error)throw error
  }else localStorage.setItem(user?localKey+':'+user.id:localKey,JSON.stringify(list))
  if(version!==current)return
- saved=list;render();box.close();if(!remove)focusPlace(place)
+ saved=list;render();box.close()
+ if(!remove)focusPlace(place)
+ if(undoable)offerUndo(before,remove?null:place)
+ else clearNotice()
  }catch{alert('Não foi possível salvar. Confira sua conexão e tente novamente.')}
  finally{writing=false}
 }
