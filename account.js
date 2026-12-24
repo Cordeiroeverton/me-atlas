@@ -11,15 +11,72 @@ function account(){
  document.querySelector('#logout').onclick=async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)alert('Não foi possível sair. Tente novamente.')}
  return
  }
- dialog('Entrar no Meu Atlas','<form id=auth><input type=email placeholder="E-mail" autocomplete=email required><p><input type=password placeholder="Senha" autocomplete=current-password required minlength=8></p><button class=primary>Entrar</button><button value=new>Criar conta</button><small role=status></small></form>')
- document.querySelector('#auth').onsubmit=async e=>{
- e.preventDefault()
- const form=e.target,msg=form.querySelector('small'),signup=e.submitter?.value==='new'
- const credentials={email:form.elements[0].value.trim(),password:form.elements[1].value}
- msg.textContent='Aguarde…'
- const {data,error}=signup?await client.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+location.pathname}}):await client.auth.signInWithPassword(credentials)
- msg.textContent=error?'Não foi possível continuar. Confira e-mail, senha e confirmação do cadastro.':!data.session?'Confirme o cadastro pelo e-mail. Depois volte a esta página e entre com sua senha.':''
+ authScreen(false)
+}
+function authMessage(error){
+ const denied='O envio para este endereço não está autorizado. Use o e-mail da sua conta do Supabase. Para aceitar outros endereços, configure o SMTP do projeto.'
+ const limited='Limite de envio atingido. Verifique a caixa de entrada e o spam. Se não recebeu a mensagem, aguarde antes de tentar novamente.'
+ const messages={
+  email_address_not_authorized:denied,
+  email_address_invalid:'Confira o endereço de e-mail. O provedor recusou esse endereço.',
+  email_not_confirmed:'Confirme seu e-mail antes de entrar. Verifique também a pasta de spam.',
+  invalid_credentials:'E-mail ou senha incorretos. Se ainda não tem conta, escolha Criar conta.',
+  email_exists:'E-mail já cadastrado. Use Entrar.',
+  user_already_exists:'Conta já cadastrada. Use Entrar.',
+  weak_password:'Escolha uma senha mais forte com pelo menos 8 caracteres, letras, números e símbolos.',
+  over_email_send_rate_limit:limited,
+  over_request_rate_limit:'Muitas tentativas. Aguarde alguns minutos antes de repetir.',
+  signup_disabled:'O cadastro está desativado no projeto Supabase.',
+  email_provider_disabled:'O acesso por e-mail está desativado no Supabase.',
+  otp_expired:'O link expirou. Solicite uma nova confirmação.'
  }
+ const detail=error.message||''
+ const code=error.code||error.status
+ const reason=messages[error.code]||(/not authorized/i.test(detail)?denied:
+ /sending confirmation|sending email/i.test(detail)?'Falha no envio da confirmação. Verifique o serviço de e-mail do projeto.':
+ error.status===429?limited:
+ /fetch|network|offline/i.test(detail)?'Sem conexão com o Supabase. Confira sua internet e tente de novo.':
+ 'O Supabase não concluiu a operação. Informe o código abaixo para diagnóstico.')
+ return reason+(code?' ('+code+')':'')
+}
+function authScreen(signup,email=''){
+ const action=signup?'Criar conta':'Entrar'
+ dialog(signup?'Criar conta':'Entrar no Meu Atlas',
+ '<form id="auth"><label>E-mail<input name="email" type="email" autocomplete="email" required></label><p><label>Senha<input name="password" type="password" autocomplete="'+(signup?'new':'current')+'-password" required '+(signup?'minlength="8"':'')+'></label>'+(signup?'<small>Use pelo menos 8 caracteres. Escolha uma senha própria para o mapa.</small>':'')+'</p><button type="submit" class="primary">'+action+'</button><p role="status" style="overflow-wrap:anywhere;margin:12px 0"></p><button type="button" id="changeMode">'+(signup?'Já tenho conta. Entrar':'Criar conta')+'</button><button type="button" id="resend" hidden style="display:none">Reenviar confirmação</button></form>')
+ const form=document.querySelector('#auth'),msg=form.querySelector('[role=status]'),fields=form.elements
+ fields.email.value=email
+ fields.changeMode.onclick=()=>authScreen(!signup,fields.email.value.trim())
+ function offerResend(){
+  fields.resend.hidden=false
+  fields.resend.style.display='flex'
+ }
+ let busy=false
+ async function submit(resend){
+  if(busy||!fields.email.reportValidity())return
+  busy=true
+  const credentials={email:fields.email.value.trim(),password:fields.password.value}
+  const options={emailRedirectTo:location.origin+location.pathname}
+  const buttons=form.querySelectorAll('button')
+  buttons.forEach(b=>b.disabled=true)
+  msg.textContent='Aguarde…'
+  try{
+   const {data,error}=await (resend?client.auth.resend({type:'signup',email:credentials.email,options}):
+    signup?client.auth.signUp({...credentials,options}):client.auth.signInWithPassword(credentials))
+   if(error)throw error
+   if(data?.session){msg.textContent='Entrando…';return}
+   fields.password.value=''
+   msg.textContent='Verifique sua caixa de entrada e o spam para confirmar o cadastro. Se já confirmou, use Entrar.'
+   offerResend()
+  }catch(error){
+   msg.textContent=authMessage(error)
+   if(error.code==='email_not_confirmed')offerResend()
+  }finally{
+   busy=false
+   buttons.forEach(b=>b.disabled=false)
+  }
+ }
+ fields.resend.onclick=()=>submit(true)
+ form.onsubmit=e=>{e.preventDefault();return submit(false)}
 }
 accountButton.onclick=account
 async function loadPlaces(next){
