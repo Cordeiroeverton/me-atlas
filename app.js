@@ -57,7 +57,7 @@ search(q,hits)
 document.addEventListener('click',e=>{if(!document.getElementById('find').contains(e.target))hits.replaceChildren()})
 q.onfocus=()=>q.oninput()
 function add(){dialog('Adicionar lugar','<input type=search id=query placeholder="Buscar cidade ou estado..."><div class=results id=options></div><p>Você também pode clicar diretamente no mapa para marcar uma cidade.</p>');search(query,options);query.focus()}
-function list(){dialog('Meus lugares','<div class=results id=places></div><small>'+(user?'Salvos na sua conta.':'Salvos neste navegador.')+'</small>');if(!saved.length)places.innerHTML='<p>Você ainda não marcou nenhum lugar.</p><button class=primary onclick="add()">Adicionar lugar</button>'
+function list(){dialog('Meus lugares','<div class=results id=places></div><small>'+(user&&!localOnly?'Salvos na sua conta.':'Salvos neste navegador.')+'</small>');if(!saved.length)places.innerHTML='<p>Você ainda não marcou nenhum lugar.</p><button class=primary onclick="add()">Adicionar lugar</button>'
 for(let r of saved)row(r,()=>{box.close();focusPlace(r);edit(r)},places)}
 function focusPlace(r){if(r.i!=null)m.fitBounds(L.geoJSON(regions[r.i]).getBounds(),{padding:[90,100],maxZoom:8});else m.setView([r.y,r.x],7)}
 function edit(r,manual=false){
