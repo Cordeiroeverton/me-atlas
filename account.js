@@ -1,6 +1,6 @@
 const client=atlasConfig.url&&atlasConfig.key?supabase.createClient(atlasConfig.url,atlasConfig.key):null
 let localOnly=true,loading=!!client,user=null, version=0, writing=false
-const placeKey=p=>p.i!=null?'region:'+p.i:JSON.stringify([p.n,p.y,p.x])
+const placeKey=p=>p.whole?'country:'+p.c:p.i!=null?'region:'+p.i:JSON.stringify([p.n,p.y,p.x])
 const localKey='meu-atlas:guest'
 const accountButton=document.querySelector('#account')
 function account(){
@@ -155,7 +155,7 @@ async function persist(place,remove=false,original=null,undoable=true){
  }else localStorage.setItem(user?localKey+':'+user.id:localKey,JSON.stringify(list))
  if(version!==current)return
  saved=list;render();box.close()
- if(!remove)focusPlace(place)
+ if(!remove&&!place.whole)focusPlace(place)
  if(undoable)offerUndo(before,remove?null:place)
  else clearNotice()
  }catch{alert('Não foi possível salvar. Confira sua conexão e tente novamente.')}
